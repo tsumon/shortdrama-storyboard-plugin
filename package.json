@@ -1,0 +1,91 @@
+{
+  "name": "shortdrama-storyboard",
+  "version": "0.1.0",
+  "description": "Short-drama storyboard management plugin with CRUD tools, approval-gated deletion, and a dual-surface workbench panel.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24.10"
+  },
+  "exports": "./dist/index.js",
+  "files": [
+    "dist",
+    "client",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test"
+  },
+  "dependencies": {
+    "@agnes/plugin-runtime": "0.0.0",
+    "@agnes/extension-api": "^5.0.0",
+    "@sinclair/typebox": "0.34.33"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "@types/node": "26.4.1",
+    "tsx": "4.23.13",
+    "@agnes/host": "0.0.0",
+    "@agnes/web-client": "0.0.0"
+  },
+  "agnes": {
+    "metadata": {
+      "displayName": "Short-Drama Storyboard",
+      "summary": "Manage episode storyboard shots, total duration, statuses, and approval-gated deletions.",
+      "description": "Short-drama storyboard plugin providing agent tools, shared profile storage, approval-gated deletion, and an interactive workbench sidebar panel.",
+      "locales": {
+        "zh-CN": {
+          "displayName": "短剧分镜管理",
+          "summary": "管理短剧分镜镜头、总时长、制作状态以及带审批保护的删除操作。",
+          "description": "提供短剧分镜增改查删工具、共享档案持久化存储、删除审批流以及双入口交互式工作台面板。"
+        }
+      }
+    },
+    "plugins": [
+      {
+        "export": "main",
+        "apiRange": "^5.0.0",
+        "id": "ext:shortdrama-storyboard/main",
+        "inject": [
+          "tools",
+          "services"
+        ],
+        "capabilities": {
+          "ui": true,
+          "store": true
+        },
+        "metadata": {
+          "displayName": "Short-Drama Storyboard",
+          "summary": "Manage episode storyboard shots, total duration, statuses, and approval-gated deletions.",
+          "description": "Registers storyboard tools, profile services, and workbench panel contributions.",
+          "locales": {
+            "zh-CN": {
+              "displayName": "短剧分镜管理",
+              "summary": "管理短剧分镜镜头、总时长、制作状态以及带审批保护的删除操作。",
+              "description": "注册短剧分镜工具、档案读写服务与工作台侧栏面板。"
+            }
+          }
+        }
+      }
+    ],
+    "clientDescriptors": [
+      {
+        "rowId": "ext:shortdrama-storyboard/main",
+        "path": "./client/agnes.client.json"
+      }
+    ],
+    "hostProvidedExternals": {
+      "@agnes/plugin-runtime": "0.0.0",
+      "@agnes/extension-api": "^5.0.0",
+      "@sinclair/typebox": "0.34.33"
+    },
+    "provides": [
+      "tool",
+      "ui"
+    ]
+  },
+  "peerDependencies": {
+    "react": "18.3.1"
+  }
+}

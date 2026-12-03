@@ -1,0 +1,28 @@
+{
+  "client": {
+    "entry": "./index.js",
+    "styles": [],
+    "slots": [],
+    "publicConfig": {
+      "label": "shortdrama-storyboard"
+    },
+    "services": ["pluginshortdramastoryboard.list", "pluginshortdramastoryboard.change"],
+    "projections": [],
+    "id": "shortdrama-storyboard",
+    "lifetime": "profile",
+    "homeEntries": [
+      {
+        "id": "shortdrama-storyboard",
+        "placement": "secondary",
+        "navigation": {
+          "title": "shortdrama-storyboard",
+          "titles": {
+            "zh-CN": "shortdrama-storyboard"
+          },
+          "icon": "plugin",
+          "order": 50
+        }
+      }
+    ]
+  }
+}
