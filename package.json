@@ -51,9 +51,23 @@
           "tools",
           "services"
         ],
+        "services": [
+          "storyboard.list",
+          "storyboard.mutate",
+          "storyboard.delete"
+        ],
         "capabilities": {
           "ui": true,
-          "store": true
+          "store": true,
+          "tools": {
+            "prefix": "storyboard_",
+            "names": [
+              "storyboard_list",
+              "storyboard_create",
+              "storyboard_update",
+              "storyboard_delete"
+            ]
+          }
         },
         "metadata": {
           "displayName": "Short-Drama Storyboard",
