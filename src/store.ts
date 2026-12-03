@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { OwnedStore } from '@agnes/extension-api'
 import {
+  CAMERA_MOVEMENTS,
+  type CameraMovement,
+  DEFAULT_CAMERA_MOVEMENT,
   MAX_DIALOGUE_LENGTH,
   MAX_DURATION_SECONDS,
   MAX_REASON_LENGTH,
@@ -13,6 +16,7 @@ import {
   type ShotStatus,
   type StatusCounts,
   type StoryboardShotV1,
+  type StoryboardShotV2,
   type StoryboardSummary,
 } from './schema.js'
 
@@ -87,6 +91,7 @@ export interface ShotDeletePayload {
 
 export interface ShotListFilter {
   status?: ShotStatus
+  cameraMovement?: CameraMovement
   query?: string
 }
 
@@ -125,6 +130,24 @@ function assertStore(store: OwnedStore | undefined): OwnedStore {
 
 function isShotStatus(value: unknown): value is ShotStatus {
   return typeof value === 'string' && (SHOT_STATUSES as readonly string[]).includes(value)
+}
+
+function isCameraMovement(value: unknown): value is CameraMovement {
+  return typeof value === 'string' && (CAMERA_MOVEMENTS as readonly string[]).includes(value)
+}
+
+export function validateCameraMovement(
+  value: unknown,
+  fallback?: CameraMovement,
+): CameraMovement {
+  if (value === undefined && fallback !== undefined) return fallback
+  if (!isCameraMovement(value)) {
+    throw new StoryboardError(
+      'INVALID_INPUT',
+      `Invalid cameraMovement: expected one of ${CAMERA_MOVEMENTS.join(', ')} (received ${String(value)}).`,
+    )
+  }
+  return value
 }
 
 function roundDuration(value: number): number {
@@ -316,6 +339,15 @@ export function projectShotV1(raw: RawStoryboardShot): StoryboardShotV1 {
   }
 }
 
+export function projectShotV2(raw: RawStoryboardShot): StoryboardShotV2 {
+  return {
+    ...projectShotV1(raw),
+    cameraMovement: isCameraMovement(raw.cameraMovement)
+      ? raw.cameraMovement
+      : DEFAULT_CAMERA_MOVEMENT,
+  }
+}
+
 function findShotIndex(
   shots: readonly RawStoryboardShot[],
   selector: { id?: string; shotNumber?: number },
@@ -368,10 +400,20 @@ export function listShots<TShot>(
 ): StoryboardListResult<TShot> {
   const owned = assertStore(store)
   const statusFilter = filter.status !== undefined ? validateStatus(filter.status) : undefined
+  const cameraFilter =
+    filter.cameraMovement !== undefined
+      ? validateCameraMovement(filter.cameraMovement)
+      : undefined
   const query = filter.query?.trim().toLowerCase() ?? ''
   const state = readState(owned)
   const filtered = state.shots.filter((shot) => {
     if (statusFilter && shot.status !== statusFilter) return false
+    if (cameraFilter) {
+      const normalized = isCameraMovement(shot.cameraMovement)
+        ? shot.cameraMovement
+        : DEFAULT_CAMERA_MOVEMENT
+      if (normalized !== cameraFilter) return false
+    }
     if (query) {
       const haystack = `${shot.visualDescription}\n${shot.dialogue}`.toLowerCase()
       if (!haystack.includes(query)) return false

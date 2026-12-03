@@ -1,6 +1,6 @@
 {
   "name": "shortdrama-storyboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Short-drama storyboard management plugin with CRUD tools, approval-gated deletion, and a dual-surface workbench panel.",
   "type": "module",
   "license": "Apache-2.0",

@@ -7,6 +7,7 @@ const MUTATE_SERVICE = 'storyboard.mutate'
 const DELETE_SERVICE = 'storyboard.delete'
 
 const STATUS_VALUES = ['draft', 'pending_generation', 'completed']
+const CAMERA_VALUES = ['static', 'pan', 'tilt', 'dolly_in', 'dolly_out', 'tracking', 'handheld']
 
 const STRINGS = {
   en: {
@@ -23,6 +24,14 @@ const STRINGS = {
     statusDraft: 'Draft',
     statusPending: 'Pending Gen',
     statusCompleted: 'Completed',
+    cameraLabel: 'Camera',
+    camera_static: 'Static',
+    camera_pan: 'Pan',
+    camera_tilt: 'Tilt',
+    camera_dolly_in: 'Dolly In',
+    camera_dolly_out: 'Dolly Out',
+    camera_tracking: 'Tracking',
+    camera_handheld: 'Handheld',
     shotNumber: 'Shot #',
     durationSeconds: 'Duration (s)',
     status: 'Status',
@@ -63,6 +72,14 @@ const STRINGS = {
     statusDraft: '草稿',
     statusPending: '待生成',
     statusCompleted: '已完成',
+    cameraLabel: '运镜',
+    camera_static: '固定',
+    camera_pan: '横摇',
+    camera_tilt: '俯仰',
+    camera_dolly_in: '推镜',
+    camera_dolly_out: '拉镜',
+    camera_tracking: '跟拍',
+    camera_handheld: '手持',
     shotNumber: '镜头号',
     durationSeconds: '时长（秒）',
     status: '状态',
@@ -102,6 +119,10 @@ function statusLabel(t, status) {
   if (status === 'draft') return t.statusDraft
   if (status === 'pending_generation') return t.statusPending
   return t.statusCompleted
+}
+
+function cameraLabel(t, movement) {
+  return t[`camera_${movement ?? 'static'}`] ?? movement ?? 'static'
 }
 
 const STYLES = {
@@ -318,7 +339,7 @@ export function apply(ctx, config) {
     const t = STRINGS[locale] ?? STRINGS.en
 
     const [snapshot, setSnapshot] = React.useState({
-      pluginVersion: config.publicConfig?.pluginVersion ?? '0.1.0',
+      pluginVersion: config.publicConfig?.pluginVersion ?? '0.2.0',
       revision: 0,
       shots: [],
       matchedCount: 0,
@@ -332,6 +353,7 @@ export function apply(ctx, config) {
     const [shotNumberInput, setShotNumberInput] = React.useState('1')
     const [durationInput, setDurationInput] = React.useState('3')
     const [statusInput, setStatusInput] = React.useState('draft')
+    const [cameraInput, setCameraInput] = React.useState('static')
     const [visualInput, setVisualInput] = React.useState('')
     const [dialogueInput, setDialogueInput] = React.useState('')
 
@@ -652,14 +674,20 @@ export function apply(ctx, config) {
                     { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
                     h('strong', null, `#${String(shot.shotNumber).padStart(2, '0')}`),
                     h('span', { style: STYLES.badge }, `${shot.durationSeconds}s`),
+                    h(
+                      'span',
+                      { style: STYLES.badge, 'data-testid': `camera-badge-${shot.shotNumber}` },
+                      cameraLabel(t, shot.cameraMovement),
+                    ),
                   ),
                   h(
                     'div',
-                    { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+                    { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' } },
                     h(
                       'select',
                       {
                         'aria-label': `${t.status} #${shot.shotNumber}`,
+                        'data-field': 'status',
                         value: shot.status,
                         disabled: blocked,
                         style: { ...STYLES.input, width: 'auto' },
@@ -675,6 +703,28 @@ export function apply(ctx, config) {
                       },
                       ...STATUS_VALUES.map((st) =>
                         h('option', { key: st, value: st }, statusLabel(t, st)),
+                      ),
+                    ),
+                    h(
+                      'select',
+                      {
+                        'aria-label': `${t.cameraLabel} #${shot.shotNumber}`,
+                        'data-field': 'cameraMovement',
+                        value: shot.cameraMovement ?? 'static',
+                        disabled: blocked,
+                        style: { ...STYLES.input, width: 'auto' },
+                        onChange: (event) => {
+                          if (!blocked) {
+                            void dispatchEffect(MUTATE_SERVICE, {
+                              action: 'update',
+                              id: shot.id,
+                              cameraMovement: event.currentTarget.value,
+                            })
+                          }
+                        },
+                      },
+                      ...CAMERA_VALUES.map((cam) =>
+                        h('option', { key: cam, value: cam }, cameraLabel(t, cam)),
                       ),
                     ),
                     h(
@@ -727,6 +777,7 @@ export function apply(ctx, config) {
               dialogue: dialogueInput.trim(),
               durationSeconds: Number(durationInput),
               status: statusInput,
+              cameraMovement: cameraInput,
             })
           },
         },
@@ -778,6 +829,23 @@ export function apply(ctx, config) {
               },
               ...STATUS_VALUES.map((st) =>
                 h('option', { key: st, value: st }, statusLabel(t, st)),
+              ),
+            ),
+          ),
+          h(
+            'label',
+            null,
+            t.cameraLabel,
+            h(
+              'select',
+              {
+                value: cameraInput,
+                disabled: blocked,
+                style: STYLES.input,
+                onChange: (event) => setCameraInput(event.currentTarget.value),
+              },
+              ...CAMERA_VALUES.map((cam) =>
+                h('option', { key: cam, value: cam }, cameraLabel(t, cam)),
               ),
             ),
           ),
