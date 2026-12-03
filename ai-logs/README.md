@@ -23,7 +23,8 @@
 | [antigravity-main-transcript-full.jsonl](./antigravity-main-transcript-full.jsonl) | `fa72a5af-5ca0-4805-9fb3-a3a3a8a5206d` | 主会话未截断完整记录（包含所有长文件读写与命令输出原文） |
 | [subagent-browser-feishu-transcript-full.jsonl](./subagent-browser-feishu-transcript-full.jsonl) | `7f3b0872-e501-47d2-9254-7360c8983543` | 浏览器子代理 #1 完整 trace（登录并读取任务说明） |
 | [subagent-browser-workbench-verifier-transcript-full.jsonl](./subagent-browser-workbench-verifier-transcript-full.jsonl) | `e524f24a-295d-46c8-bfc3-389f7c2cd395` | 浏览器子代理 #2 完整 trace（`http://127.0.0.1:4173` 实机验收） |
-| [usage-heatmap/agent-usage-heatmap.png](./usage-heatmap/agent-usage-heatmap.png) | — | 日常 AI Agent 按天会话数热力图（覆盖 `2026-06-01` 至 `2026-12-03`） |
+| [usage-heatmap/magpie-agent-usage-heatmap.jpg](./usage-heatmap/magpie-agent-usage-heatmap.jpg) | — | Magpie 本地多 Agent 观测面板原图截图（覆盖 8 个 Agent、178 天内 89 个活跃日、按天 Token 热力图） |
+| [usage-heatmap/agent-usage-heatmap.png](./usage-heatmap/agent-usage-heatmap.png) | — | 基于本机原始会话日志生成的按工具拆分热力图（覆盖 `2026-06-01` 至 `2026-12-03`） |
 
 ---
 
@@ -44,11 +45,21 @@
 | 8 | `7c7c3df` | 12:53:44 | `feat: upgrade plugin to 0.2.0 with cameraMovement and backward-compatible storage` | 升级 `0.2.0` 新增 `cameraMovement` 运镜字段与面板支持 |
 | 9 | `77912e5` | 12:57:08 | `test: add hot-upgrade generation pinning and bidirectional store compatibility tests` | 新增 `test/hot-upgrade.test.mjs` 与结构化 `CAPABILITY_DENIED` 错误提示，6/6 测试通过 |
 | 10 | `a936f5c` | 13:05:44 | `chore: add dev launcher, pack verification, hot-upgrade demo scripts, and design docs` | 添加 `Makefile`、一键启动/`verify-pack`/`demo-hot-upgrade` 脚本、Web 实机验收修复、`docs/DESIGN.md` 与完整 `README.md` |
-| 11 | *(本提交)* | 13:11 | `docs: add AI session logs, trace metadata, and usage heatmap` | 导出完整 AI 会话与 trace、日常 6 个月 Agent 用量热力图与说明文档 |
+| 11 | `4ed06d8` | 13:11:10 | `docs: add AI session logs, trace metadata, and usage heatmap` | 导出完整 AI 会话与 trace、基于本地日志的 6 个月 Agent 用量热力图与说明文档 |
+| 12 | *(本提交)* | 13:21 | `docs: add Magpie built-in AI agent usage heatmap screenshot` | 补充未裁剪的 Magpie 自带多 Agent 用量观测热力图原图并更新索引与最新会话记录 |
 
 ---
 
 ## 4. 日常 AI Agent 用量热力图说明
+
+### 4.1 工具自带多 Agent 观测热力图（Magpie，优先采用）
+
+![Magpie Built-in AI Agent Usage Heatmap](./usage-heatmap/magpie-agent-usage-heatmap.jpg)
+
+- **来源**：本机 Magpie 观测面板（`观测 / 用量 / 会话`）原图截图，未裁剪未修改。
+- **覆盖范围与核心数据**：覆盖近 6 个月（178 天内 **89 个活跃日**，**最长连续 47 天**，累计活跃时长 **991 小时 47 分**，单日峰值 **11 月 23 日 75M token**），涵盖日常使用的全部 8 个 AI Agent（含 Codex 510M token、Antigravity 426M token、ZCode 41M token、DeepSeek Harness 22M token、Claude Code 11M token 等）。
+
+### 4.2 按工具拆分的本机原始日志热力图（补充）
 
 ![Daily AI Agent Usage Heatmap](./usage-heatmap/agent-usage-heatmap.png)
 
