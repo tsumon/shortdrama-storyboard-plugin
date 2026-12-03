@@ -111,7 +111,8 @@ function formatDuration(seconds) {
   const safe = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0
   const mins = Math.floor(safe / 60)
   const rem = Math.round((safe - mins * 60) * 100) / 100
-  const secText = Number.isInteger(rem) ? String(rem).padStart(2, '0') : rem.toFixed(1)
+  const secRaw = Number.isInteger(rem) ? String(rem) : rem.toFixed(1)
+  const secText = rem < 10 ? `0${secRaw}` : secRaw
   return `${safe}s (${String(mins).padStart(2, '0')}:${secText})`
 }
 
@@ -298,8 +299,9 @@ const STYLES = {
     margin: '8px 0 0',
     padding: '8px',
     borderRadius: '6px',
-    background: 'var(--agnes-bg-code, #111827)',
-    color: 'var(--agnes-text-inverse, #f9fafb)',
+    border: '1px solid var(--agnes-line-primary, #d1d5db)',
+    background: 'var(--agnes-bg-code, #f3f4f6)',
+    color: 'var(--agnes-text-primary, #111827)',
     fontSize: '11px',
     overflowX: 'auto',
     whiteSpace: 'pre-wrap',
@@ -485,49 +487,55 @@ export function apply(ctx, config) {
 
     const debugTriggerInvalid = () =>
       runLocked(async () => {
+        const payload = {
+          action: 'create',
+          shotNumber: 99,
+          visualDescription: 'Fault simulation: negative duration',
+          durationSeconds: -5,
+        }
         try {
-          const receipt = await services.effect(
-            MUTATE_SERVICE,
-            {
-              action: 'create',
-              shotNumber: 99,
-              visualDescription: 'Fault simulation: negative duration',
-              durationSeconds: -5,
-            },
-            { operationId: crypto.randomUUID() },
-          )
+          const receipt = await services.effect(MUTATE_SERVICE, payload, {
+            operationId: crypto.randomUUID(),
+          })
           if (live.current) {
-            setDebugOutput(`${t.debugReceiptPrefix}:\n${JSON.stringify(receipt, null, 2)}`)
+            setDebugOutput(
+              `${t.debugReceiptPrefix} (sent ${JSON.stringify(payload)}):\n${JSON.stringify(receipt, null, 2)}`,
+            )
           }
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err)
           if (live.current) {
             setError(message)
-            setDebugOutput(`${t.debugReceiptPrefix} (validation error):\n${message}`)
+            setDebugOutput(
+              `${t.debugReceiptPrefix} (validation fault injected):\nPayload: ${JSON.stringify(payload)}\nHost rejection: ${message}`,
+            )
           }
         }
       })
 
     const debugTriggerMissing = () =>
       runLocked(async () => {
+        const payload = {
+          action: 'update',
+          id: 'shot-missing-404',
+          status: 'completed',
+        }
         try {
-          const receipt = await services.effect(
-            MUTATE_SERVICE,
-            {
-              action: 'update',
-              id: 'shot-missing-404',
-              status: 'completed',
-            },
-            { operationId: crypto.randomUUID() },
-          )
+          const receipt = await services.effect(MUTATE_SERVICE, payload, {
+            operationId: crypto.randomUUID(),
+          })
           if (live.current) {
-            setDebugOutput(`${t.debugReceiptPrefix}:\n${JSON.stringify(receipt, null, 2)}`)
+            setDebugOutput(
+              `${t.debugReceiptPrefix} (sent ${JSON.stringify(payload)}):\n${JSON.stringify(receipt, null, 2)}`,
+            )
           }
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err)
           if (live.current) {
             setError(message)
-            setDebugOutput(`${t.debugReceiptPrefix} (not found):\n${message}`)
+            setDebugOutput(
+              `${t.debugReceiptPrefix} (missing-shot fault injected):\nPayload: ${JSON.stringify(payload)}\nHost rejection: ${message}`,
+            )
           }
         }
       })

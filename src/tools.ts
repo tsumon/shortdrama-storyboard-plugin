@@ -35,7 +35,8 @@ function formatDuration(seconds: number): string {
   const whole = Math.floor(seconds)
   const mins = Math.floor(whole / 60)
   const secs = Math.round((seconds - mins * 60) * 100) / 100
-  const secLabel = Number.isInteger(secs) ? String(secs).padStart(2, '0') : secs.toFixed(1)
+  const secRaw = Number.isInteger(secs) ? String(secs) : secs.toFixed(1)
+  const secLabel = secs < 10 ? `0${secRaw}` : secRaw
   return `${seconds}s (${String(mins).padStart(2, '0')}:${secLabel})`
 }
 
