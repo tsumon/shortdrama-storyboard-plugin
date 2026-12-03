@@ -1,28 +1,71 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { workbenchPanels } from '@agnes/web-client'
 import { createClientPanelTestHost } from '@agnes/web-client/testkit'
 import * as module from '../client/index.js'
 
-test('profile page loads, adds, toggles and displays failures through the real client facade', async () => {
+function buildSnapshot(shots, revision = 1, pluginVersion = '0.1.0') {
+  const counts = { draft: 0, pending_generation: 0, completed: 0 }
+  let totalDuration = 0
+  for (const shot of shots) {
+    counts[shot.status] += 1
+    totalDuration += shot.durationSeconds
+  }
+  return {
+    pluginVersion,
+    revision,
+    shots: [...shots].sort((a, b) => a.shotNumber - b.shotNumber),
+    matchedCount: shots.length,
+    summary: {
+      totalShots: shots.length,
+      totalDurationSeconds: Math.round(totalDuration * 100) / 100,
+      statusCounts: counts,
+    },
+  }
+}
+
+test('storyboard panel renders shots and total duration, updates status, handles approval-gated delete recovery, and exposes debug panel in en and zh-CN', async () => {
   const { client } = JSON.parse(
     await readFile(new URL('../client/agnes.client.json', import.meta.url), 'utf8'),
   )
+
   for (const locale of ['en', 'zh-CN']) {
-    let items = [{ id: 'first', text: 'Existing item', done: false }]
-    let finish
-    let failure = false
-    let uncertain = false
-    let readState = 'completed'
-    let readDelay = false
-    let readFailure = false
-    let finishRead
+    let revision = 1
+    let shots = [
+      {
+        id: 'shot-1',
+        shotNumber: 1,
+        visualDescription: 'Rain-lit alley establishing shot.',
+        dialogue: 'Stay right there.',
+        durationSeconds: 4.5,
+        status: 'draft',
+        createdAt: '2026-12-03T00:00:00.000Z',
+        updatedAt: '2026-12-03T00:00:00.000Z',
+      },
+      {
+        id: 'shot-2',
+        shotNumber: 2,
+        visualDescription: 'Over-the-shoulder reveal.',
+        dialogue: '',
+        durationSeconds: 5,
+        status: 'pending_generation',
+        createdAt: '2026-12-03T00:00:01.000Z',
+        updatedAt: '2026-12-03T00:00:01.000Z',
+      },
+    ]
+
+    let finishInitialLoad
+    let failList = false
+    let deleteApprovalMode = false
+    let deleteReadState = 'approval-required'
     const effects = []
     const reads = []
+
     const identity = {
       packageId: 'shortdrama-storyboard',
       rowId: 'ext:shortdrama-storyboard/main',
-      revision: 'one',
+      revision: 'rev-1',
       services: client.services,
       homeEntries: client.homeEntries,
       publicConfig: client.publicConfig,
@@ -31,149 +74,182 @@ test('profile page loads, adds, toggles and displays failures through the real c
         packageId: 'shortdrama-storyboard',
         lifetime: 'profile',
         availability: 'active',
-        integrity: 'one',
-        profileId: 'test',
-        activationId: 'current',
+        integrity: 'sha256-test',
+        profileId: 'local-dev',
+        activationId: 'act-1',
       },
     }
+
     const caller = async (_module, name, input, options) => {
-      if (name === 'pluginshortdramastoryboard.list') {
-        if (!finish)
+      if (name === 'storyboard.list') {
+        if (!finishInitialLoad) {
           return new Promise((resolve) => {
-            finish = () => resolve({ output: { items } })
+            finishInitialLoad = () => resolve({ output: buildSnapshot(shots, revision) })
           })
-        if (failure) throw new Error('List unavailable')
-        return { output: { items } }
+        }
+        if (failList) throw new Error('Storyboard service unavailable')
+        return { output: buildSnapshot(shots, revision) }
       }
-      assert.equal(name, 'pluginshortdramastoryboard.change')
-      assert.ok(options.operationId)
+
+      assert.ok(options?.operationId)
       if (options.read) {
-        reads.push(options.operationId)
-        if (readFailure) throw new Error('Receipt unavailable')
-        if (readDelay)
-          await new Promise((resolve) => {
-            finishRead = resolve
-          })
-        return { state: readState, operationId: options.operationId }
+        reads.push({ name, operationId: options.operationId })
+        if (name === 'storyboard.delete') {
+          return { state: deleteReadState, operationId: options.operationId }
+        }
+        return { state: 'completed', operationId: options.operationId }
       }
-      effects.push({ input, operationId: options.operationId })
-      if (failure) throw new Error('Write unavailable')
-      if (input.action === 'add') items = [...items, { id: 'added', text: input.text, done: false }]
-      else items = items.map((item) => (item.id === input.id ? { ...item, done: !item.done } : item))
-      return { state: uncertain || 'completed', operationId: options.operationId }
+
+      effects.push({ name, input, operationId: options.operationId })
+
+      if (name === 'storyboard.mutate') {
+        if (input.action === 'create') {
+          if (input.durationSeconds <= 0) {
+            throw new Error('[INVALID_INPUT] Invalid durationSeconds')
+          }
+          revision += 1
+          shots = [
+            ...shots,
+            {
+              id: `shot-${shots.length + 1}`,
+              shotNumber: input.shotNumber,
+              visualDescription: input.visualDescription,
+              dialogue: input.dialogue ?? '',
+              durationSeconds: input.durationSeconds,
+              status: input.status ?? 'draft',
+              createdAt: '2026-12-03T00:01:00.000Z',
+              updatedAt: '2026-12-03T00:01:00.000Z',
+            },
+          ]
+          return { state: 'completed', operationId: options.operationId }
+        }
+        if (input.action === 'update') {
+          const exists = shots.some((shot) => shot.id === input.id)
+          if (!exists) throw new Error('[SHOT_NOT_FOUND] Shot not found')
+          revision += 1
+          shots = shots.map((shot) =>
+            shot.id === input.id ? { ...shot, status: input.status ?? shot.status } : shot,
+          )
+          return { state: 'completed', operationId: options.operationId }
+        }
+      }
+
+      if (name === 'storyboard.delete') {
+        if (deleteApprovalMode) {
+          return { state: 'approval-required', operationId: options.operationId }
+        }
+        revision += 1
+        shots = shots.filter((shot) => shot.id !== input.id)
+        return { state: 'completed', operationId: options.operationId }
+      }
+
+      throw new Error(`Unexpected service: ${name}`)
     }
+
     let host = await createClientPanelTestHost(module, identity, caller, locale)
+
     async function reopen(binding = identity.binding) {
-      const storage = Array.from({ length: host.window.sessionStorage.length }, (_, i) => {
+      const saved = Array.from({ length: host.window.sessionStorage.length }, (_, i) => {
         const key = host.window.sessionStorage.key(i)
         return [key, host.window.sessionStorage.getItem(key)]
       })
       await host.dispose()
       host = await createClientPanelTestHost(module, { ...identity, binding }, caller, locale)
-      for (const [key, value] of storage) host.window.sessionStorage.setItem(key, value)
+      for (const [key, value] of saved) host.window.sessionStorage.setItem(key, value)
       await host.render('shortdrama-storyboard')
     }
+
     try {
+      // Verify right-dock workbench panel is registered alongside the home entry
+      const dockPanel = workbenchPanels.get('storyboard.panel')
+      assert.ok(dockPanel, 'Expected right-dock workbench panel to be registered')
+      assert.equal(dockPanel.edge, 'right')
+
       await host.render('shortdrama-storyboard')
-      assert.match(host.container.querySelector('[role=status]').textContent, /Loading|加载中/)
-      await host.act(async () => finish())
-      assert.match(host.container.textContent, /Existing item/)
-      const input = host.container.querySelector('input:not([type=checkbox])')
-      await host.act(async () => {
-        input.value = 'New item'
-        input.dispatchEvent(new host.window.Event('input', { bubbles: true }))
-      })
-      await host.act(async () => host.container.querySelector('button[type=submit]').click())
-      assert.deepEqual(effects[0].input, { action: 'add', text: 'New item' })
-      assert.match(host.container.textContent, /New item/)
-      await host.act(async () => host.container.querySelector('input[type=checkbox]').click())
-      assert.deepEqual(effects[1].input, { action: 'toggle', id: 'first' })
-      assert.equal(host.container.querySelector('input[type=checkbox]').checked, true)
-      assert.notEqual(effects[0].operationId, effects[1].operationId)
-      for (const [state, final] of [
-        ['unknown', 'completed'],
-        ['running', 'refused'],
-        ['approval-required', 'cancelled'],
-      ]) {
-        uncertain = readState = state
-        await host.act(async () => host.container.querySelector('input[type=checkbox]').click())
-        const operationId = effects.at(-1).operationId
-        const count = effects.length
-        assert.equal(host.container.querySelector('input').disabled, true)
-        // A different profile or activation must not pick up this pending command.
-        for (const binding of [
-          { ...identity.binding, profileId: 'other' },
-          { ...identity.binding, activationId: 'replacement' },
-        ]) {
-          const before = reads.length
-          await reopen(binding)
-          assert.equal(reads.length, before)
-          assert.equal(host.container.querySelector('input').disabled, false)
-        }
-        await reopen()
-        assert.equal(reads.at(-1), operationId)
-        assert.equal(host.container.querySelector('input').disabled, true)
-        await host.act(async () =>
-          host.container
-            .querySelector('form')
-            .dispatchEvent(new host.window.Event('submit', { bubbles: true, cancelable: true })),
-        )
-        assert.equal(effects.length, count, 'Uncertain commands cannot acquire a new id')
-        readState = final
-        if (final === 'completed') {
-          const check = [...host.container.querySelectorAll('button')].find((button) =>
-            /Check operation|查询操作/.test(button.textContent),
-          )
-          await host.act(async () => check.click())
-        } else {
-          readDelay = true
-          await reopen()
-          assert.equal(host.container.querySelector('input').disabled, true)
-          await host.act(async () => finishRead())
-          readDelay = false
-        }
-        assert.equal(reads.at(-1), operationId)
-        assert.equal(host.container.querySelector('input').disabled, false)
-        assert.equal(host.window.sessionStorage.length, 0)
-        assert.equal(effects.length, count)
-      }
-      failure = true
-      await host.act(async () => host.container.querySelector('input[type=checkbox]').click())
-      assert.match(host.container.querySelector('[role=alert]').textContent, /Write unavailable/)
-      const refresh = [...host.container.querySelectorAll('button')].find((button) =>
-        /Refresh|刷新/.test(button.textContent),
+      assert.match(host.container.querySelector('[role=status]').textContent, /Loading|正在加载/)
+
+      await host.act(async () => finishInitialLoad())
+      assert.match(host.container.textContent, /Rain-lit alley establishing shot/)
+      assert.match(
+        host.container.querySelector('[data-testid="total-duration"]').textContent,
+        /9\.5s/,
       )
-      await host.act(async () => refresh.click())
-      assert.match(host.container.querySelector('[role=alert]').textContent, /List unavailable/)
-      // A lost response also retains the original operation across reopening.
-      failure = false
-      readState = 'unknown'
-      readFailure = true
-      await reopen()
-      assert.match(host.container.querySelector('[role=alert]').textContent, /Receipt unavailable/)
-      assert.equal(host.container.querySelector('input').disabled, true)
-      readFailure = false
-      await reopen()
-      assert.equal(reads.at(-1), effects.at(-1).operationId)
-      assert.equal(host.container.querySelector('input').disabled, true)
-      readState = 'completed'
-      await reopen()
-      assert.equal(host.container.querySelector('input').disabled, false)
-      const count = effects.length
-      const storage = host.window.sessionStorage
-      const setItem = storage.setItem
-      Object.defineProperty(storage, 'setItem', {
-        configurable: true,
-        value: () => {
-          throw new Error('Storage unavailable')
-        },
+
+      // Switch shot #1 status via dropdown -> updates total counts and dispatches mutate
+      const shot1Select = host.container.querySelector('li[data-shot-id="shot-1"] select')
+      await host.act(async () => {
+        shot1Select.value = 'completed'
+        shot1Select.dispatchEvent(new host.window.Event('change', { bubbles: true }))
       })
-      await host.act(async () => host.container.querySelector('input[type=checkbox]').click())
-      assert.match(host.container.querySelector('[role=alert]').textContent, /Storage unavailable/)
-      assert.equal(effects.length, count, 'Storage must succeed before dispatch')
-      Object.defineProperty(storage, 'setItem', { value: setItem })
+      assert.equal(effects[0].name, 'storyboard.mutate')
+      assert.deepEqual(effects[0].input, {
+        action: 'update',
+        id: 'shot-1',
+        status: 'completed',
+      })
+      assert.equal(shots[0].status, 'completed')
+
+      // Add shot #3 through the panel form
+      const textInputs = host.container.querySelectorAll('form input[type="text"]')
+      await host.act(async () => {
+        textInputs[0].value = 'Rooftop sunrise resolution.'
+        textInputs[0].dispatchEvent(new host.window.Event('input', { bubbles: true }))
+        textInputs[1].value = 'It is finally over.'
+        textInputs[1].dispatchEvent(new host.window.Event('input', { bubbles: true }))
+      })
+      await host.act(async () => host.container.querySelector('form button[type="submit"]').click())
+      assert.equal(effects[1].name, 'storyboard.mutate')
+      assert.equal(effects[1].input.action, 'create')
+      assert.equal(effects[1].input.shotNumber, 3)
+      assert.match(host.container.textContent, /Rooftop sunrise resolution/)
+
+      // Approval-gated delete pauses with pending operation, persists across reopen, then resumes with same operationId
+      deleteApprovalMode = true
+      deleteReadState = 'approval-required'
+      const deleteBtn = host.container.querySelector('li[data-shot-id="shot-1"] button')
+      await host.act(async () => deleteBtn.click())
+
+      const deleteOp = effects.at(-1)
+      assert.equal(deleteOp.name, 'storyboard.delete')
+      assert.equal(deleteOp.input.id, 'shot-1')
+      assert.ok(host.container.querySelector('[data-testid="pending-operation-banner"]'))
+      assert.match(host.container.querySelector('[role=alert]').textContent, /Approval required|需要审批/)
+
+      // Reopen in same binding recovers pending operation via readOperation
+      await reopen()
+      assert.equal(reads.at(-1).operationId, deleteOp.operationId)
+      assert.ok(host.container.querySelector('[data-testid="pending-operation-banner"]'))
+
+      // Simulate Host approving the delete, then user clicks Check / Resume Operation
+      deleteApprovalMode = false
+      const resumeBtn = host.container.querySelector('[data-testid="pending-operation-banner"] button')
+      await host.act(async () => resumeBtn.click())
+      assert.equal(effects.at(-1).operationId, deleteOp.operationId)
+      assert.equal(host.window.sessionStorage.length, 0)
+      assert.equal(shots.some((s) => s.id === 'shot-1'), false)
+
+      // Debug panel triggers validation error and missing-shot error visibly
+      const debugButtons = host.container.querySelectorAll('[data-testid="storyboard-debug-panel"] button')
+      await host.act(async () => debugButtons[0].click())
+      assert.match(host.container.querySelector('[role=alert]').textContent, /INVALID_INPUT/)
+      assert.match(host.container.querySelector('[data-testid="debug-output"]').textContent, /INVALID_INPUT/)
+
+      await host.act(async () => debugButtons[1].click())
+      assert.match(host.container.querySelector('[role=alert]').textContent, /SHOT_NOT_FOUND/)
+
+      // List refresh error renders cleanly
+      failList = true
+      const refreshBtn = host.container.querySelector('header button')
+      await host.act(async () => refreshBtn.click())
+      assert.match(
+        host.container.querySelector('[role=alert]').textContent,
+        /Storyboard service unavailable/,
+      )
     } finally {
       await host.dispose()
     }
+
+    // Verify right-dock panel was automatically cleaned up on dispose
+    assert.equal(workbenchPanels.get('storyboard.panel'), undefined)
   }
 })
