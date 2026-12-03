@@ -4,9 +4,14 @@
     "styles": [],
     "slots": [],
     "publicConfig": {
-      "label": "shortdrama-storyboard"
+      "label": "Short-Drama Storyboard",
+      "pluginVersion": "0.1.0"
     },
-    "services": ["pluginshortdramastoryboard.list", "pluginshortdramastoryboard.change"],
+    "services": [
+      "storyboard.list",
+      "storyboard.mutate",
+      "storyboard.delete"
+    ],
     "projections": [],
     "id": "shortdrama-storyboard",
     "lifetime": "profile",
@@ -15,9 +20,9 @@
         "id": "shortdrama-storyboard",
         "placement": "secondary",
         "navigation": {
-          "title": "shortdrama-storyboard",
+          "title": "Storyboard",
           "titles": {
-            "zh-CN": "shortdrama-storyboard"
+            "zh-CN": "短剧分镜"
           },
           "icon": "plugin",
           "order": 50

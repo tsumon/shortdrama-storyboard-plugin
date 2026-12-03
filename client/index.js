@@ -1,192 +1,901 @@
 import React from 'react'
 
-const strings = {
-  en: {
-    title: 'To-dos',
-    input: 'New item',
-    add: 'Add',
-    loading: 'Loading…',
-    saving: 'Saving…',
-    empty: 'No items yet.',
-    retry: 'Refresh',
-    failed: 'Request failed',
-    check: 'Check operation',
-    approval: 'Approve in the Host Approvals page, then check this operation.',
-  },
-  'zh-CN': {
-    title: '待办事项',
-    input: '新待办',
-    add: '添加',
-    loading: '加载中…',
-    saving: '保存中…',
-    empty: '暂无待办。',
-    retry: '刷新',
-    failed: '请求失败',
-    check: '查询操作',
-    approval: '请在宿主审批页批准，然后查询此操作。',
-  },
-}
 const h = React.createElement
 
+const LIST_SERVICE = 'storyboard.list'
+const MUTATE_SERVICE = 'storyboard.mutate'
+const DELETE_SERVICE = 'storyboard.delete'
+
+const STATUS_VALUES = ['draft', 'pending_generation', 'completed']
+
+const STRINGS = {
+  en: {
+    title: 'Short-Drama Storyboard',
+    dockTitle: 'Storyboard',
+    loading: 'Loading storyboard…',
+    saving: 'Syncing change…',
+    empty: 'No shots yet. Ask the agent to create shots or add one below.',
+    emptyFiltered: 'No shots match the selected filter.',
+    refresh: 'Refresh',
+    totalShots: 'Shots',
+    totalDuration: 'Total Duration',
+    filterAll: 'All',
+    statusDraft: 'Draft',
+    statusPending: 'Pending Gen',
+    statusCompleted: 'Completed',
+    shotNumber: 'Shot #',
+    durationSeconds: 'Duration (s)',
+    status: 'Status',
+    visualDescription: 'Visual Description',
+    dialogue: 'Dialogue',
+    dialoguePlaceholder: 'Optional spoken line or voice-over',
+    visualPlaceholder: 'Describe camera framing and action',
+    addShot: 'Add Shot',
+    deleteShot: 'Delete',
+    deleteReason: 'Deleted from storyboard workbench panel',
+    noDialogue: 'No dialogue',
+    failed: 'Request failed',
+    checkOperation: 'Check / Resume Operation',
+    approvalWaiting:
+      'Approval required: review and approve in the Host Approvals tab, then click Check / Resume Operation.',
+    pendingBanner: 'Pending operation',
+    debugTitle: 'Debug & Fault Simulation',
+    debugHint: 'Trigger error, approval, and idempotency paths directly from the panel.',
+    debugInvalid: 'Trigger Validation Error',
+    debugMissing: 'Trigger Missing Shot (404)',
+    debugApprovalDelete: 'Trigger Approval Delete',
+    debugReplay: 'Inspect Last Operation',
+    debugNoLastOp: 'No previous effect operation recorded yet.',
+    debugNoShotToDelete: 'No shot available to delete; create one first.',
+    debugReceiptPrefix: 'Debug output',
+  },
+  'zh-CN': {
+    title: '短剧分镜管理',
+    dockTitle: '短剧分镜',
+    loading: '正在加载分镜…',
+    saving: '正在同步修改…',
+    empty: '暂无分镜。可在对话中让 Agent 新增分镜，或在下方直接添加。',
+    emptyFiltered: '当前筛选条件下没有分镜。',
+    refresh: '刷新',
+    totalShots: '总镜头数',
+    totalDuration: '总时长',
+    filterAll: '全部',
+    statusDraft: '草稿',
+    statusPending: '待生成',
+    statusCompleted: '已完成',
+    shotNumber: '镜头号',
+    durationSeconds: '时长（秒）',
+    status: '状态',
+    visualDescription: '画面描述',
+    dialogue: '台词',
+    dialoguePlaceholder: '选填：角色台词或旁白',
+    visualPlaceholder: '描述景别、画面主体与动作',
+    addShot: '新增分镜',
+    deleteShot: '删除',
+    deleteReason: '从工作台分镜面板发起删除',
+    noDialogue: '无台词',
+    failed: '请求失败',
+    checkOperation: '查询 / 恢复操作',
+    approvalWaiting: '需要审批：请前往宿主「审批」页面批准或拒绝，然后点击「查询 / 恢复操作」。',
+    pendingBanner: '挂起操作',
+    debugTitle: '调试与异常演练区',
+    debugHint: '手动触发参数校验失败、目标不存在、删除审批与操作回执核对。',
+    debugInvalid: '触发参数校验失败',
+    debugMissing: '触发目标不存在 (404)',
+    debugApprovalDelete: '触发删除审批流',
+    debugReplay: '核对上一笔操作回执',
+    debugNoLastOp: '尚未产生可查询的写操作回执。',
+    debugNoShotToDelete: '当前没有可删除的分镜，请先新增一个镜头。',
+    debugReceiptPrefix: '调试输出',
+  },
+}
+
+function formatDuration(seconds) {
+  const safe = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0
+  const mins = Math.floor(safe / 60)
+  const rem = Math.round((safe - mins * 60) * 100) / 100
+  const secText = Number.isInteger(rem) ? String(rem).padStart(2, '0') : rem.toFixed(1)
+  return `${safe}s (${String(mins).padStart(2, '0')}:${secText})`
+}
+
+function statusLabel(t, status) {
+  if (status === 'draft') return t.statusDraft
+  if (status === 'pending_generation') return t.statusPending
+  return t.statusCompleted
+}
+
+const STYLES = {
+  root: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    padding: '14px',
+    color: 'var(--agnes-text-primary, #111827)',
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+    fontSize: '13px',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    flexWrap: 'wrap',
+  },
+  titleRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    margin: 0,
+    fontSize: '16px',
+    fontWeight: 600,
+  },
+  badge: {
+    display: 'inline-block',
+    padding: '2px 7px',
+    borderRadius: '999px',
+    fontSize: '11px',
+    fontWeight: 600,
+    background: 'var(--agnes-bg-subtle, #eef2ff)',
+    color: 'var(--agnes-text-secondary, #374151)',
+    border: '1px solid var(--agnes-line-primary, #d1d5db)',
+  },
+  metricsGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+    gap: '8px',
+  },
+  metricCard: {
+    padding: '8px 10px',
+    borderRadius: '8px',
+    background: 'var(--agnes-bg-card, #f9fafb)',
+    border: '1px solid var(--agnes-line-primary, #e5e7eb)',
+  },
+  metricLabel: {
+    fontSize: '11px',
+    color: 'var(--agnes-text-secondary, #6b7280)',
+    marginBottom: '2px',
+  },
+  metricValue: {
+    fontSize: '15px',
+    fontWeight: 700,
+  },
+  toolbar: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    flexWrap: 'wrap',
+  },
+  filterGroup: {
+    display: 'flex',
+    gap: '4px',
+    flexWrap: 'wrap',
+  },
+  button: {
+    padding: '5px 10px',
+    borderRadius: '6px',
+    border: '1px solid var(--agnes-line-primary, #d1d5db)',
+    background: 'var(--agnes-bg-control, #ffffff)',
+    color: 'var(--agnes-text-primary, #111827)',
+    cursor: 'pointer',
+    fontSize: '12px',
+  },
+  primaryButton: {
+    padding: '6px 12px',
+    borderRadius: '6px',
+    border: 'none',
+    background: 'var(--agnes-button-primary-bg, #2563eb)',
+    color: 'var(--agnes-button-primary-content, #ffffff)',
+    cursor: 'pointer',
+    fontSize: '12px',
+    fontWeight: 600,
+  },
+  dangerButton: {
+    padding: '4px 8px',
+    borderRadius: '6px',
+    border: '1px solid var(--agnes-status-danger-border, #fca5a5)',
+    background: 'var(--agnes-status-danger-bg, #fef2f2)',
+    color: 'var(--agnes-status-danger-text, #b91c1c)',
+    cursor: 'pointer',
+    fontSize: '12px',
+  },
+  alert: {
+    padding: '8px 10px',
+    borderRadius: '8px',
+    border: '1px solid var(--agnes-status-danger-border, #fca5a5)',
+    background: 'var(--agnes-status-danger-bg, #fef2f2)',
+    color: 'var(--agnes-status-danger-text, #991b1b)',
+    margin: 0,
+  },
+  pendingBox: {
+    padding: '8px 10px',
+    borderRadius: '8px',
+    border: '1px solid var(--agnes-status-warning-border, #fcd34d)',
+    background: 'var(--agnes-status-warning-bg, #fffbeb)',
+    color: 'var(--agnes-status-warning-text, #92400e)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    flexWrap: 'wrap',
+  },
+  shotList: {
+    listStyle: 'none',
+    margin: 0,
+    padding: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  },
+  shotCard: {
+    padding: '10px',
+    borderRadius: '8px',
+    border: '1px solid var(--agnes-line-primary, #e5e7eb)',
+    background: 'var(--agnes-bg-surface, #ffffff)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+  },
+  shotTop: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    flexWrap: 'wrap',
+  },
+  form: {
+    padding: '10px',
+    borderRadius: '8px',
+    border: '1px solid var(--agnes-line-primary, #e5e7eb)',
+    background: 'var(--agnes-bg-card, #f9fafb)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  },
+  formRow: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+    gap: '8px',
+  },
+  input: {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '5px 8px',
+    borderRadius: '6px',
+    border: '1px solid var(--agnes-input-border, #d1d5db)',
+    background: 'var(--agnes-input-surface, #ffffff)',
+    color: 'var(--agnes-text-primary, #111827)',
+    fontSize: '12px',
+  },
+  debugBox: {
+    padding: '10px',
+    borderRadius: '8px',
+    border: '1px dashed var(--agnes-line-emphasis, #9ca3af)',
+    background: 'var(--agnes-bg-subtle, #f3f4f6)',
+  },
+  pre: {
+    margin: '8px 0 0',
+    padding: '8px',
+    borderRadius: '6px',
+    background: 'var(--agnes-bg-code, #111827)',
+    color: 'var(--agnes-text-inverse, #f9fafb)',
+    fontSize: '11px',
+    overflowX: 'auto',
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word',
+  },
+}
+
 export function apply(ctx, config) {
-  // One browser-tab recovery entry per profile activation.
-  const service = 'pluginshortdramastoryboard.change'
   const services = ctx.profile.services
-  const pendingKey = JSON.stringify([service, config.binding, config.revision])
-  function pending() {
-    return JSON.parse(window.sessionStorage.getItem(pendingKey) ?? 'null')
+  const pendingKey = JSON.stringify([
+    config.packageId ?? 'shortdrama-storyboard',
+    config.binding,
+    config.revision,
+  ])
+
+  ctx.locale.register('shortdrama-storyboard', {
+    en: {
+      'storyboard.home.title': STRINGS.en.dockTitle,
+      'storyboard.panel.title': STRINGS.en.dockTitle,
+    },
+    'zh-CN': {
+      'storyboard.home.title': STRINGS['zh-CN'].dockTitle,
+      'storyboard.panel.title': STRINGS['zh-CN'].dockTitle,
+    },
+  })
+
+  function readPending() {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(pendingKey) ?? 'null')
+    } catch {
+      return null
+    }
   }
-  function TodoPage() {
+
+  function StoryboardView() {
     const locale = React.useSyncExternalStore(ctx.locale.subscribe, () => ctx.locale.locale)
-    const t = strings[locale] ?? strings.en
-    const [items, setItems] = React.useState([])
-    const [text, setText] = React.useState('')
+    const t = STRINGS[locale] ?? STRINGS.en
+
+    const [snapshot, setSnapshot] = React.useState({
+      pluginVersion: config.publicConfig?.pluginVersion ?? '0.1.0',
+      revision: 0,
+      shots: [],
+      matchedCount: 0,
+      summary: {
+        totalShots: 0,
+        totalDurationSeconds: 0,
+        statusCounts: { draft: 0, pending_generation: 0, completed: 0 },
+      },
+    })
+    const [statusFilter, setStatusFilter] = React.useState('all')
+    const [shotNumberInput, setShotNumberInput] = React.useState('1')
+    const [durationInput, setDurationInput] = React.useState('3')
+    const [statusInput, setStatusInput] = React.useState('draft')
+    const [visualInput, setVisualInput] = React.useState('')
+    const [dialogueInput, setDialogueInput] = React.useState('')
+
     const [busy, setBusy] = React.useState(true)
     const [error, setError] = React.useState('')
-    const [operation, setOperation] = React.useState(pending)
+    const [pendingOp, setPendingOp] = React.useState(readPending)
+    const [lastOp, setLastOp] = React.useState(null)
+    const [debugOutput, setDebugOutput] = React.useState('')
+
     const live = React.useRef(false)
     const locked = React.useRef(false)
+
     const load = React.useCallback(async () => {
-      const result = await services.query('pluginshortdramastoryboard.list', {})
-      if (live.current) setItems(result.items)
+      const result = await services.query(LIST_SERVICE, {})
+      if (!live.current) return
+      setSnapshot(result)
+      const nextNum =
+        result.shots.length > 0
+          ? Math.max(...result.shots.map((shot) => shot.shotNumber)) + 1
+          : 1
+      setShotNumberInput(String(nextNum))
     }, [])
-    const request = React.useCallback(async (work) => {
+
+    const runLocked = React.useCallback(async (work) => {
       if (locked.current) return
       locked.current = true
       setBusy(true)
       setError('')
       try {
         await work()
-      } catch (error) {
-        if (live.current) setError(error instanceof Error ? error.message : 'Request failed / 请求失败')
+      } catch (err) {
+        if (live.current) {
+          setError(err instanceof Error ? err.message : t.failed)
+        }
       } finally {
         locked.current = false
         if (live.current) setBusy(false)
       }
-    }, [])
-    const receipt = React.useCallback(
-      async (result) => {
-        const final = ['completed', 'refused', 'cancelled'].includes(result.state)
-        // Final receipts clear storage even after unmount.
-        if (final) window.sessionStorage.removeItem(pendingKey)
+    }, [t.failed])
+
+    const handleReceipt = React.useCallback(
+      async (op, receipt) => {
+        const final = ['completed', 'refused', 'cancelled'].includes(receipt.state)
+        if (final) {
+          window.sessionStorage.removeItem(pendingKey)
+        }
         if (!live.current) return
-        if (final) setOperation(null)
-        if (result.state === 'completed') {
-          setText('')
+        setLastOp({ ...op, state: receipt.state, code: receipt.code ?? null })
+        if (final) {
+          setPendingOp(null)
+        }
+        if (receipt.state === 'completed') {
+          setVisualInput('')
+          setDialogueInput('')
           await load()
+        } else if (receipt.state === 'approval-required') {
+          setError(t.approvalWaiting)
         } else {
-          setError(result.state === 'approval-required' ? t.approval : `${t.failed}: ${result.state}`)
+          setError(`${t.failed}: ${receipt.state}${receipt.code ? ` (${receipt.code})` : ''}`)
         }
       },
-      [load, t.approval, t.failed],
+      [load, t.approvalWaiting, t.failed],
     )
-    const check = React.useCallback(
+
+    const checkPending = React.useCallback(
       async (resume = false) => {
-        const saved = pending()
+        const saved = readPending()
         if (!saved) return
-        let result = await services.readOperation(service, saved.operationId)
-        if (resume && result.state === 'approval-required')
-          result = await services.effect(service, saved.input, { operationId: saved.operationId })
-        await receipt(result)
+        let receipt = await services.readOperation(saved.service, saved.operationId)
+        if (resume && receipt.state === 'approval-required') {
+          receipt = await services.effect(saved.service, saved.input, {
+            operationId: saved.operationId,
+          })
+        }
+        await handleReceipt(saved, receipt)
       },
-      [receipt],
+      [handleReceipt],
     )
+
     React.useEffect(() => {
       live.current = true
-      void request(async () => {
-        await check()
+      void runLocked(async () => {
+        await checkPending(false)
         await load()
       })
       return () => {
         live.current = false
       }
-    }, [load, request, check])
-    function change(input) {
-      if (locked.current || pending()) return
-      const next = { operationId: crypto.randomUUID(), input }
-      return request(async () => {
-        // Storage failure must prevent dispatch.
+    }, [checkPending, load, runLocked])
+
+    function dispatchEffect(serviceName, input) {
+      if (locked.current || readPending()) return
+      const next = {
+        service: serviceName,
+        operationId: crypto.randomUUID(),
+        input,
+      }
+      return runLocked(async () => {
+        // Persist operation identity before dispatch so reopening recovers the same receipt.
         window.sessionStorage.setItem(pendingKey, JSON.stringify(next))
-        setOperation(next)
-        await receipt(
-          await services.effect(service, input, {
-            operationId: next.operationId,
-          }),
-        )
+        setPendingOp(next)
+        const receipt = await services.effect(serviceName, input, {
+          operationId: next.operationId,
+        })
+        await handleReceipt(next, receipt)
       })
     }
-    const blocked = busy || operation !== null
-    const button = (label, work) =>
-      h(
-        'button',
-        {
-          type: 'button',
-          disabled: busy,
-          onClick: () => void request(work),
-        },
-        label,
-      )
+
+    const blocked = busy || pendingOp !== null
+    const visibleShots =
+      statusFilter === 'all'
+        ? snapshot.shots
+        : snapshot.shots.filter((shot) => shot.status === statusFilter)
+
+    const debugInspectLast = () =>
+      runLocked(async () => {
+        const target = pendingOp ?? lastOp
+        if (!target) {
+          setDebugOutput(t.debugNoLastOp)
+          return
+        }
+        const receipt = await services.readOperation(target.service, target.operationId)
+        if (live.current) {
+          setDebugOutput(
+            `${t.debugReceiptPrefix} (${target.service} / ${target.operationId}):\n${JSON.stringify(receipt, null, 2)}`,
+          )
+        }
+      })
+
+    const debugTriggerInvalid = () =>
+      runLocked(async () => {
+        try {
+          const receipt = await services.effect(
+            MUTATE_SERVICE,
+            {
+              action: 'create',
+              shotNumber: 99,
+              visualDescription: 'Fault simulation: negative duration',
+              durationSeconds: -5,
+            },
+            { operationId: crypto.randomUUID() },
+          )
+          if (live.current) {
+            setDebugOutput(`${t.debugReceiptPrefix}:\n${JSON.stringify(receipt, null, 2)}`)
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          if (live.current) {
+            setError(message)
+            setDebugOutput(`${t.debugReceiptPrefix} (validation error):\n${message}`)
+          }
+        }
+      })
+
+    const debugTriggerMissing = () =>
+      runLocked(async () => {
+        try {
+          const receipt = await services.effect(
+            MUTATE_SERVICE,
+            {
+              action: 'update',
+              id: 'shot-missing-404',
+              status: 'completed',
+            },
+            { operationId: crypto.randomUUID() },
+          )
+          if (live.current) {
+            setDebugOutput(`${t.debugReceiptPrefix}:\n${JSON.stringify(receipt, null, 2)}`)
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          if (live.current) {
+            setError(message)
+            setDebugOutput(`${t.debugReceiptPrefix} (not found):\n${message}`)
+          }
+        }
+      })
+
+    const debugTriggerDeleteApproval = () => {
+      const target = snapshot.shots[0]
+      if (!target) {
+        setDebugOutput(t.debugNoShotToDelete)
+        return
+      }
+      void dispatchEffect(DELETE_SERVICE, {
+        id: target.id,
+        shotNumber: target.shotNumber,
+        reason: 'Debug panel approval-gated delete demonstration',
+      })
+    }
+
     return h(
       'section',
-      { 'aria-label': t.title },
-      h('h1', null, config.publicConfig?.label ?? t.title),
-      busy && h('p', { role: 'status' }, items.length ? t.saving : t.loading),
-      error && h('p', { role: 'alert' }, error),
+      { 'aria-label': t.title, style: STYLES.root },
       h(
-        'form',
-        {
-          onSubmit(event) {
-            event.preventDefault()
-            if (!blocked && text.trim()) void change({ action: 'add', text })
-          },
-        },
+        'header',
+        { style: STYLES.header },
         h(
-          'label',
-          null,
-          t.input,
-          h('input', {
-            value: text,
-            maxLength: 200,
-            disabled: blocked,
-            onInput: (event) => setText(event.currentTarget.value),
-          }),
+          'h2',
+          { style: STYLES.titleRow },
+          t.title,
+          h('span', { style: STYLES.badge, 'data-testid': 'storyboard-version' }, `v${snapshot.pluginVersion}`),
+          h('span', { style: STYLES.badge }, `rev ${snapshot.revision}`),
         ),
-        h('button', { type: 'submit', disabled: blocked || !text.trim() }, t.add),
+        h(
+          'button',
+          {
+            type: 'button',
+            style: STYLES.button,
+            disabled: busy,
+            onClick: () => void runLocked(load),
+          },
+          t.refresh,
+        ),
       ),
-      h(
-        'ul',
-        null,
-        ...items.map((item) =>
+
+      busy &&
+        h(
+          'p',
+          { role: 'status', style: { margin: 0, color: 'var(--agnes-text-secondary, #6b7280)' } },
+          snapshot.shots.length ? t.saving : t.loading,
+        ),
+      error && h('p', { role: 'alert', style: STYLES.alert }, error),
+
+      pendingOp &&
+        h(
+          'div',
+          { style: STYLES.pendingBox, 'data-testid': 'pending-operation-banner' },
           h(
-            'li',
-            { key: item.id },
+            'span',
+            null,
+            `${t.pendingBanner}: ${pendingOp.service} (${pendingOp.operationId.slice(0, 8)}…)`,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: STYLES.button,
+              disabled: busy,
+              onClick: () => void runLocked(() => checkPending(true)),
+            },
+            t.checkOperation,
+          ),
+        ),
+
+      h(
+        'div',
+        { style: STYLES.metricsGrid, 'data-testid': 'storyboard-summary' },
+        h(
+          'div',
+          { style: STYLES.metricCard },
+          h('div', { style: STYLES.metricLabel }, t.totalShots),
+          h('div', { style: STYLES.metricValue }, String(snapshot.summary.totalShots)),
+        ),
+        h(
+          'div',
+          { style: STYLES.metricCard },
+          h('div', { style: STYLES.metricLabel }, t.totalDuration),
+          h(
+            'div',
+            { style: STYLES.metricValue, 'data-testid': 'total-duration' },
+            formatDuration(snapshot.summary.totalDurationSeconds),
+          ),
+        ),
+        h(
+          'div',
+          { style: STYLES.metricCard },
+          h('div', { style: STYLES.metricLabel }, `${t.statusDraft} / ${t.statusPending} / ${t.statusCompleted}`),
+          h(
+            'div',
+            { style: STYLES.metricValue },
+            `${snapshot.summary.statusCounts.draft} / ${snapshot.summary.statusCounts.pending_generation} / ${snapshot.summary.statusCounts.completed}`,
+          ),
+        ),
+      ),
+
+      h(
+        'div',
+        { style: STYLES.toolbar },
+        h(
+          'div',
+          { style: STYLES.filterGroup, role: 'group', 'aria-label': t.status },
+          ...['all', ...STATUS_VALUES].map((value) =>
             h(
-              'label',
-              null,
-              h('input', {
-                type: 'checkbox',
-                checked: item.done,
-                disabled: blocked,
-                onChange: () => {
-                  if (!blocked) void change({ action: 'toggle', id: item.id })
+              'button',
+              {
+                key: value,
+                type: 'button',
+                style: {
+                  ...STYLES.button,
+                  fontWeight: statusFilter === value ? 700 : 400,
+                  background:
+                    statusFilter === value
+                      ? 'var(--agnes-bg-selected, #dbeafe)'
+                      : STYLES.button.background,
                 },
-              }),
-              item.text,
+                onClick: () => setStatusFilter(value),
+              },
+              value === 'all' ? t.filterAll : statusLabel(t, value),
             ),
           ),
         ),
       ),
-      !busy && !items.length && h('p', null, t.empty),
-      button(t.retry, load),
-      operation && button(t.check, () => check(true)),
+
+      visibleShots.length > 0
+        ? h(
+            'ul',
+            { style: STYLES.shotList, 'data-testid': 'shot-list' },
+            ...visibleShots.map((shot) =>
+              h(
+                'li',
+                { key: shot.id, style: STYLES.shotCard, 'data-shot-id': shot.id },
+                h(
+                  'div',
+                  { style: STYLES.shotTop },
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+                    h('strong', null, `#${String(shot.shotNumber).padStart(2, '0')}`),
+                    h('span', { style: STYLES.badge }, `${shot.durationSeconds}s`),
+                  ),
+                  h(
+                    'div',
+                    { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+                    h(
+                      'select',
+                      {
+                        'aria-label': `${t.status} #${shot.shotNumber}`,
+                        value: shot.status,
+                        disabled: blocked,
+                        style: { ...STYLES.input, width: 'auto' },
+                        onChange: (event) => {
+                          if (!blocked) {
+                            void dispatchEffect(MUTATE_SERVICE, {
+                              action: 'update',
+                              id: shot.id,
+                              status: event.currentTarget.value,
+                            })
+                          }
+                        },
+                      },
+                      ...STATUS_VALUES.map((st) =>
+                        h('option', { key: st, value: st }, statusLabel(t, st)),
+                      ),
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        style: STYLES.dangerButton,
+                        disabled: blocked,
+                        onClick: () => {
+                          if (!blocked) {
+                            void dispatchEffect(DELETE_SERVICE, {
+                              id: shot.id,
+                              shotNumber: shot.shotNumber,
+                              reason: t.deleteReason,
+                            })
+                          }
+                        },
+                      },
+                      t.deleteShot,
+                    ),
+                  ),
+                ),
+                h('div', { style: { fontWeight: 500 } }, shot.visualDescription),
+                h(
+                  'div',
+                  { style: { color: 'var(--agnes-text-secondary, #6b7280)', fontSize: '12px' } },
+                  `${t.dialogue}: ${shot.dialogue || t.noDialogue}`,
+                ),
+              ),
+            ),
+          )
+        : !busy &&
+            h(
+              'p',
+              { style: { color: 'var(--agnes-text-secondary, #6b7280)', margin: 0 } },
+              snapshot.shots.length === 0 ? t.empty : t.emptyFiltered,
+            ),
+
+      h(
+        'form',
+        {
+          style: STYLES.form,
+          onSubmit(event) {
+            event.preventDefault()
+            if (blocked || !visualInput.trim()) return
+            void dispatchEffect(MUTATE_SERVICE, {
+              action: 'create',
+              shotNumber: Number(shotNumberInput),
+              visualDescription: visualInput.trim(),
+              dialogue: dialogueInput.trim(),
+              durationSeconds: Number(durationInput),
+              status: statusInput,
+            })
+          },
+        },
+        h('strong', null, t.addShot),
+        h(
+          'div',
+          { style: STYLES.formRow },
+          h(
+            'label',
+            null,
+            t.shotNumber,
+            h('input', {
+              type: 'number',
+              min: 1,
+              max: 999,
+              step: 1,
+              value: shotNumberInput,
+              disabled: blocked,
+              style: STYLES.input,
+              onInput: (event) => setShotNumberInput(event.currentTarget.value),
+            }),
+          ),
+          h(
+            'label',
+            null,
+            t.durationSeconds,
+            h('input', {
+              type: 'number',
+              min: 0.5,
+              max: 300,
+              step: 0.5,
+              value: durationInput,
+              disabled: blocked,
+              style: STYLES.input,
+              onInput: (event) => setDurationInput(event.currentTarget.value),
+            }),
+          ),
+          h(
+            'label',
+            null,
+            t.status,
+            h(
+              'select',
+              {
+                value: statusInput,
+                disabled: blocked,
+                style: STYLES.input,
+                onChange: (event) => setStatusInput(event.currentTarget.value),
+              },
+              ...STATUS_VALUES.map((st) =>
+                h('option', { key: st, value: st }, statusLabel(t, st)),
+              ),
+            ),
+          ),
+        ),
+        h(
+          'label',
+          null,
+          t.visualDescription,
+          h('input', {
+            type: 'text',
+            maxLength: 500,
+            value: visualInput,
+            placeholder: t.visualPlaceholder,
+            disabled: blocked,
+            style: STYLES.input,
+            onInput: (event) => setVisualInput(event.currentTarget.value),
+          }),
+        ),
+        h(
+          'label',
+          null,
+          t.dialogue,
+          h('input', {
+            type: 'text',
+            maxLength: 500,
+            value: dialogueInput,
+            placeholder: t.dialoguePlaceholder,
+            disabled: blocked,
+            style: STYLES.input,
+            onInput: (event) => setDialogueInput(event.currentTarget.value),
+          }),
+        ),
+        h(
+          'button',
+          {
+            type: 'submit',
+            style: STYLES.primaryButton,
+            disabled: blocked || !visualInput.trim(),
+          },
+          t.addShot,
+        ),
+      ),
+
+      h(
+        'details',
+        { style: STYLES.debugBox, 'data-testid': 'storyboard-debug-panel' },
+        h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, t.debugTitle),
+        h(
+          'p',
+          { style: { margin: '6px 0', fontSize: '12px', color: 'var(--agnes-text-secondary, #4b5563)' } },
+          t.debugHint,
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+          h(
+            'button',
+            {
+              type: 'button',
+              style: STYLES.button,
+              disabled: busy,
+              onClick: () => void debugTriggerInvalid(),
+            },
+            t.debugInvalid,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: STYLES.button,
+              disabled: busy,
+              onClick: () => void debugTriggerMissing(),
+            },
+            t.debugMissing,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: STYLES.dangerButton,
+              disabled: blocked,
+              onClick: () => debugTriggerDeleteApproval(),
+            },
+            t.debugApprovalDelete,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              style: STYLES.button,
+              disabled: busy,
+              onClick: () => void debugInspectLast(),
+            },
+            t.debugReplay,
+          ),
+        ),
+        debugOutput && h('pre', { style: STYLES.pre, 'data-testid': 'debug-output' }, debugOutput),
+      ),
     )
   }
+
   ctx.homeEntries.register({
     id: 'shortdrama-storyboard',
     icon: 'plugin',
-    titleKey: 'shortdrama-storyboard',
+    titleKey: 'storyboard.home.title',
     order: 50,
     placement: 'secondary',
-    component: TodoPage,
+    component: StoryboardView,
   })
+
+  if (ctx.workbenchPanels?.register) {
+    ctx.workbenchPanels.register({
+      id: 'storyboard.panel',
+      order: 40,
+      edge: 'right',
+      titleKey: 'storyboard.panel.title',
+      icon: 'plugin',
+      component: StoryboardView,
+    })
+  }
 }
