@@ -46,7 +46,7 @@ test('storyboard tools and profile services share durable state across restart, 
       if (event.type === 'toolcall_end') {
         const initial = await host.invoke(event.call.name, event.call.args)
         assert.notEqual(initial.isError, true, JSON.stringify(initial))
-        assert.equal(initial.structured.pluginVersion, '0.1.0')
+        assert.equal(initial.structured.pluginVersion, '0.2.0')
         assert.deepEqual(initial.structured.shots, [])
         assert.equal(initial.structured.summary.totalDurationSeconds, 0)
       }
@@ -60,8 +60,10 @@ test('storyboard tools and profile services share durable state across restart, 
       dialogue: 'You came back after all.',
       durationSeconds: 3.5,
       status: 'draft',
+      cameraMovement: 'dolly_in',
     })
     assert.notEqual(created1.isError, true, JSON.stringify(created1))
+    assert.equal(created1.structured.shot.cameraMovement, 'dolly_in')
     const shot1Id = created1.structured.shot.id
 
     const created2 = await host.invoke('storyboard_create', {
@@ -72,6 +74,7 @@ test('storyboard tools and profile services share durable state across restart, 
     })
     assert.notEqual(created2.isError, true, JSON.stringify(created2))
     assert.equal(created2.structured.shot.status, 'draft')
+    assert.equal(created2.structured.shot.cameraMovement, 'static')
 
     const panelSnapshot = await host.invokeProfileService('storyboard.list', {})
     assert.equal(panelSnapshot.shots.length, 2)
@@ -107,9 +110,15 @@ test('storyboard tools and profile services share durable state across restart, 
       dialogue: 'We finish this tonight.',
       durationSeconds: 5.5,
       status: 'completed',
+      cameraMovement: 'tracking',
     })
+    assert.equal(panelCreated.shot.cameraMovement, 'tracking')
     assert.equal(panelCreated.summary.totalShots, 3)
     assert.equal(panelCreated.summary.totalDurationSeconds, 13)
+
+    const filteredByCamera = await host.invoke('storyboard_list', { cameraMovement: 'tracking' })
+    assert.equal(filteredByCamera.structured.matchedCount, 1)
+    assert.equal(filteredByCamera.structured.shots[0].shotNumber, 3)
 
     const agentUpdated = await host.invoke('storyboard_update', {
       shotNumber: 2,

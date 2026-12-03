@@ -72,8 +72,35 @@ function formatDeleteText(
   return `Deleted shot #${deleted.shotNumber} (id=${deleted.id}). Reason: ${reason}. Remaining: ${summary.totalShots} shots, ${formatDuration(summary.totalDurationSeconds)}.`
 }
 
+function formatRuntimeError(error: unknown): string {
+  if (error instanceof Error) return error.message
+  if (error && typeof error === 'object') {
+    const record = error as {
+      code?: unknown
+      message?: unknown
+      data?: { code?: unknown }
+    }
+    const rpcCode =
+      typeof record.data?.code === 'string'
+        ? record.data.code
+        : typeof record.message === 'string'
+          ? record.message
+          : undefined
+    if (rpcCode === 'CAPABILITY_DENIED' || record.code === -32006) {
+      return '[CAPABILITY_DENIED] Shared profile store access is fenced because this session is pinned to a superseded plugin generation or lacks store capability. Open a new session or migrate the session to the active plugin version.'
+    }
+    if (rpcCode) return `[${rpcCode}] Profile store request refused.`
+    try {
+      return JSON.stringify(error)
+    } catch {
+      return String(error)
+    }
+  }
+  return String(error)
+}
+
 function toToolError(error: unknown) {
-  return toolError(error instanceof Error ? error.message : String(error))
+  return toolError(formatRuntimeError(error))
 }
 
 export function createStoryboardToolsV1(pluginVersion = '0.1.0') {

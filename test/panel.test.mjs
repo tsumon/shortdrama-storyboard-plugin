@@ -5,7 +5,7 @@ import { workbenchPanels } from '@agnes/web-client'
 import { createClientPanelTestHost } from '@agnes/web-client/testkit'
 import * as module from '../client/index.js'
 
-function buildSnapshot(shots, revision = 1, pluginVersion = '0.1.0') {
+function buildSnapshot(shots, revision = 1, pluginVersion = '0.2.0') {
   const counts = { draft: 0, pending_generation: 0, completed: 0 }
   let totalDuration = 0
   for (const shot of shots) {
@@ -40,6 +40,7 @@ test('storyboard panel renders shots and total duration, updates status, handles
         dialogue: 'Stay right there.',
         durationSeconds: 4.5,
         status: 'draft',
+        cameraMovement: 'static',
         createdAt: '2026-12-03T00:00:00.000Z',
         updatedAt: '2026-12-03T00:00:00.000Z',
       },
@@ -117,6 +118,7 @@ test('storyboard panel renders shots and total duration, updates status, handles
               dialogue: input.dialogue ?? '',
               durationSeconds: input.durationSeconds,
               status: input.status ?? 'draft',
+              cameraMovement: input.cameraMovement ?? 'static',
               createdAt: '2026-12-03T00:01:00.000Z',
               updatedAt: '2026-12-03T00:01:00.000Z',
             },
@@ -128,7 +130,13 @@ test('storyboard panel renders shots and total duration, updates status, handles
           if (!exists) throw new Error('[SHOT_NOT_FOUND] Shot not found')
           revision += 1
           shots = shots.map((shot) =>
-            shot.id === input.id ? { ...shot, status: input.status ?? shot.status } : shot,
+            shot.id === input.id
+              ? {
+                  ...shot,
+                  status: input.status ?? shot.status,
+                  cameraMovement: input.cameraMovement ?? shot.cameraMovement ?? 'static',
+                }
+              : shot,
           )
           return { state: 'completed', operationId: options.operationId }
         }
@@ -175,11 +183,13 @@ test('storyboard panel renders shots and total duration, updates status, handles
         /9\.5s/,
       )
 
-      // Switch shot #1 status via dropdown -> updates total counts and dispatches mutate
-      const shot1Select = host.container.querySelector('li[data-shot-id="shot-1"] select')
+      // Switch shot #1 status and v0.2.0 cameraMovement via dropdowns
+      const shot1StatusSelect = host.container.querySelector(
+        'li[data-shot-id="shot-1"] select[data-field="status"]',
+      )
       await host.act(async () => {
-        shot1Select.value = 'completed'
-        shot1Select.dispatchEvent(new host.window.Event('change', { bubbles: true }))
+        shot1StatusSelect.value = 'completed'
+        shot1StatusSelect.dispatchEvent(new host.window.Event('change', { bubbles: true }))
       })
       assert.equal(effects[0].name, 'storyboard.mutate')
       assert.deepEqual(effects[0].input, {
@@ -188,6 +198,24 @@ test('storyboard panel renders shots and total duration, updates status, handles
         status: 'completed',
       })
       assert.equal(shots[0].status, 'completed')
+
+      const shot1CameraSelect = host.container.querySelector(
+        'li[data-shot-id="shot-1"] select[data-field="cameraMovement"]',
+      )
+      await host.act(async () => {
+        shot1CameraSelect.value = 'dolly_in'
+        shot1CameraSelect.dispatchEvent(new host.window.Event('change', { bubbles: true }))
+      })
+      assert.deepEqual(effects[1].input, {
+        action: 'update',
+        id: 'shot-1',
+        cameraMovement: 'dolly_in',
+      })
+      assert.equal(shots[0].cameraMovement, 'dolly_in')
+      assert.match(
+        host.container.querySelector('[data-testid="storyboard-version"]').textContent,
+        /v0\.2\.0/,
+      )
 
       // Add shot #3 through the panel form
       const textInputs = host.container.querySelectorAll('form input[type="text"]')
@@ -198,9 +226,10 @@ test('storyboard panel renders shots and total duration, updates status, handles
         textInputs[1].dispatchEvent(new host.window.Event('input', { bubbles: true }))
       })
       await host.act(async () => host.container.querySelector('form button[type="submit"]').click())
-      assert.equal(effects[1].name, 'storyboard.mutate')
-      assert.equal(effects[1].input.action, 'create')
-      assert.equal(effects[1].input.shotNumber, 3)
+      assert.equal(effects[2].name, 'storyboard.mutate')
+      assert.equal(effects[2].input.action, 'create')
+      assert.equal(effects[2].input.shotNumber, 3)
+      assert.equal(effects[2].input.cameraMovement, 'static')
       assert.match(host.container.textContent, /Rooftop sunrise resolution/)
 
       // Approval-gated delete pauses with pending operation, persists across reopen, then resumes with same operationId

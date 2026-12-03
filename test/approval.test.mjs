@@ -24,7 +24,7 @@ test('storyboard_delete requires approval: rejection blocks deletion and preserv
   const kit = await createAuthorTestkit({
     packageId: 'shortdrama-storyboard',
     plugin: main,
-    version: '0.1.0',
+    version: '0.2.0',
     capabilities: CAPABILITIES,
     approval: async () => ({ verdict: 'rejected', answeredBy: HUMAN_REVIEWER }),
   })
@@ -62,7 +62,7 @@ test('storyboard_delete executes only when explicitly approved via allowed-once'
   const kit = await createAuthorTestkit({
     packageId: 'shortdrama-storyboard',
     plugin: main,
-    version: '0.1.0',
+    version: '0.2.0',
     capabilities: CAPABILITIES,
     approval: async () => ({ verdict: 'allowed-once', answeredBy: HUMAN_REVIEWER }),
   })
