@@ -1,0 +1,158 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate manifest, client descriptor, and LICENSE consistency
+        run: node scripts/ci-verify.mjs
+
+      - name: Syntax check browser client and shell scripts
+        run: |
+          node --check client/index.js
+          bash -n scripts/dev.sh scripts/verify-pack.sh scripts/demo-hot-upgrade.sh
+
+      - name: Typecheck, build, and run pure-logic unit tests
+        run: |
+          # Install only public npm dependencies in an isolated prefix so private
+          # host-provided @agnes/* externals are not requested from public npm.
+          mkdir -p /tmp/ci-deps
+          npm install --prefix /tmp/ci-deps --no-audit --no-fund \
+            @sinclair/typebox@0.34.33 \
+            typescript@5.8.3 \
+            @types/node@22
+          cp -R /tmp/ci-deps/node_modules ./node_modules
+
+          mkdir -p ./node_modules/@agnes/extension-api ./node_modules/@agnes/plugin-runtime
+
+          cat > ./node_modules/@agnes/extension-api/package.json <<'EOF'
+          {
+            "name": "@agnes/extension-api",
+            "version": "5.0.0",
+            "type": "module",
+            "types": "./index.d.ts",
+            "main": "./index.js"
+          }
+          EOF
+
+          cat > ./node_modules/@agnes/extension-api/index.d.ts <<'EOF'
+          export interface OwnedStore {
+            get(key: string): unknown
+            set(key: string, value: unknown): void
+            transaction<T>(fn: () => T): T
+          }
+
+          export interface ServiceContext {
+            signal: AbortSignal
+            store?: OwnedStore
+          }
+
+          export interface ServiceDef {
+            name: string
+            kind: 'query' | 'effect'
+            scope: string
+            inputSchema: Record<string, unknown>
+            outputSchema: Record<string, unknown>
+            timeoutMs: number
+            maxResultBytes: number
+            effectPolicy?: Record<string, unknown>
+            prepare?: (rawInput: unknown, context: ServiceContext) => Promise<unknown>
+            handler: (rawInput: unknown, context: ServiceContext) => Promise<unknown>
+          }
+          EOF
+
+          cat > ./node_modules/@agnes/extension-api/index.js <<'EOF'
+          export {}
+          EOF
+
+          cat > ./node_modules/@agnes/plugin-runtime/package.json <<'EOF'
+          {
+            "name": "@agnes/plugin-runtime",
+            "version": "0.0.0",
+            "type": "module",
+            "types": "./index.d.ts",
+            "main": "./index.js"
+          }
+          EOF
+
+          cat > ./node_modules/@agnes/plugin-runtime/index.d.ts <<'EOF'
+          import type { Static, TSchema } from '@sinclair/typebox'
+          import type { OwnedStore, ServiceDef } from '@agnes/extension-api'
+
+          export interface ToolContext {
+            signal: AbortSignal
+            store?: OwnedStore
+          }
+
+          export interface ToolErrorResult {
+            isError: true
+            content: Array<{ type: 'text'; text: string }>
+          }
+
+          export interface ToolDef<
+            TParams extends TSchema = TSchema,
+            TResult extends TSchema = TSchema,
+          > {
+            name: string
+            description: string
+            parameters: TParams
+            result: TResult
+            meta: Record<string, unknown>
+            execute: (input: Static<TParams>, ctx: ToolContext) => Promise<unknown>
+          }
+
+          export function defineTool<TParams extends TSchema, TResult extends TSchema>(
+            def: ToolDef<TParams, TResult>,
+          ): ToolDef<TParams, TResult>
+
+          export function toolError(message: string): ToolErrorResult
+
+          export interface Context {
+            tools: { register(tool: unknown): void }
+            services: { register(service: ServiceDef): void }
+          }
+
+          export interface AgnesPluginDef {
+            inject: readonly string[]
+            apply(ctx: Context): void
+          }
+
+          export function defineAgnesPlugin(def: AgnesPluginDef): AgnesPluginDef
+          EOF
+
+          cat > ./node_modules/@agnes/plugin-runtime/index.js <<'EOF'
+          export function defineTool(def) {
+            return def
+          }
+
+          export function toolError(message) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: message }],
+            }
+          }
+
+          export function defineAgnesPlugin(def) {
+            return def
+          }
+          EOF
+
+          ./node_modules/.bin/tsc -p tsconfig.json
+          node scripts/ci-verify.mjs --with-dist
